@@ -52,8 +52,8 @@ CI (`.github/workflows/ci.yml`) runs on PRs, pushes to `main`, and is called by 
 
 Release (`.github/workflows/release.yml`) runs on tags `v*` (and can be dispatched manually, though only tag refs publish) and follows the axum-cloud flow:
 1. calls the CI workflow as the release gate;
-2. verifies the tag equals both crate versions and the macros dependency version, and that `CHANGELOG.md` has a `# <version>` heading;
+2. verifies the tag equals both crate versions and the macros dependency version;
 3. publishes to crates.io idempotently: if the main crate version is already published the job is a no-op; otherwise the macros crate is published only when missing, the sparse index is polled until the new version is visible, then the main crate is published (`--no-verify`). Already-published versions are skipped, so a partially completed release can be re-run;
-4. creates a draft GitHub release with notes extracted from `CHANGELOG.md` (`contents: write`).
+4. creates a draft GitHub release with generated release notes (`contents: write`).
 
-Bump versions manually in both `Cargo.toml`s and the macros dependency, and add a `# <version>` section to `CHANGELOG.md` before tagging. `CRATES_IO_TOKEN` is a repository secret.
+Bump versions manually in both `Cargo.toml`s and the macros dependency before tagging. `CRATES_IO_TOKEN` is a repository secret.

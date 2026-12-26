@@ -47,17 +47,6 @@ jobs:
           test "$version" = "$main_version"
           test "$version" = "$macros_version"
           test "$version" = "$dep_version"
-          grep -qx "# $version" CHANGELOG.md
-
-      - name: Extract release notes
-        run: |
-          set -euo pipefail
-          version=${GITHUB_REF_NAME#v}
-          awk -v heading="# $version" '
-            $0 == heading { found = 1; next }
-            found && /^# / { exit }
-            found { print }
-          ' CHANGELOG.md > RELEASE_NOTES.md
 
       # Replace CRATES_IO_TOKEN with crates.io trusted publishing when the
       # crates are configured for it: add `id-token: write` to this job and
@@ -134,4 +123,4 @@ jobs:
         uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3
         with:
           draft: true
-          body_path: RELEASE_NOTES.md
+          generate_release_notes: true
