@@ -1,0 +1,10 @@
+[workspace]
+members = ["axum-cloud-extra", "axum-cloud-extra-macros"]
+resolver = "3"
+
+[workspace.package]
+edition = "2024"
+rust-version = "1.94"
+authors = ["MXWXZ <matrixwxz@gmail.com>"]
+license = "MIT"
+repository = "https://github.com/MXWXZ/axum-cloud-extra"

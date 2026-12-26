@@ -1,0 +1,86 @@
+[package]
+name = "axum-cloud-extra"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+description = "Extra tools for Axum Cloud."
+license.workspace = true
+repository.workspace = true
+readme = "../README.md"
+
+[features]
+default = ["axum", "api", "entity", "seaorm", "macros"]
+axum = ["hyuuid", "dep:axum", "dep:axum-valid"]
+api = ["hyuuid", "utils", "axum", "dep:validator"]
+entity = ["seaorm", "dep:serde", "dep:serde_json"]
+utils = ["dep:base64", "dep:infer"]
+hyuuid = ["dep:uuid", "dep:thiserror", "dep:serde"]
+seaorm = ["dep:sea-orm", "axum-cloud-extra-macros?/seaorm"]
+macros = ["dep:axum-cloud-extra-macros"]
+
+[dependencies]
+thiserror = { version = "2.0.24", optional = true }
+uuid = { version = "1.30.0", features = [
+    "v4",
+    "macro-diagnostics",
+    "fast-rng",
+], optional = true }
+serde = { version = "1.0.230", features = ["derive"], optional = true }
+serde_json = { version = "1.0.157", optional = true }
+# Fixed to 0.20.0 since axum-valid 0.25 depends on it.
+validator = { version = "0.20.0", features = ["derive"], optional = true }
+base64 = { version = "0.23.1", optional = true }
+infer = { version = "0.22.0", optional = true }
+axum = { version = "0.8.9", default-features = false, optional = true }
+axum-valid = { version = "0.25.0", default-features = false, features = [
+    "basic",
+    "validator",
+], optional = true }
+
+sea-orm = { version = "2.0.4", default-features = false, features = [
+    "macros",
+    "with-chrono",
+    "with-json",
+    "with-uuid",
+], optional = true }
+axum-cloud-extra-macros = { version = "0.1.0", default-features = false, path = "../axum-cloud-extra-macros", optional = true }
+
+[dev-dependencies]
+serde_json = "1.0.157"
+sea-orm = { version = "2.0.4", default-features = false, features = [
+    "macros",
+    "with-chrono",
+    "with-json",
+    "with-uuid",
+    "mock",
+] }
+chrono = "0.4.46"
+async-trait = "0.1.92"
+futures = "0.3.34"
+tower = { version = "0.5.3", features = ["util"] }
+http-body-util = "0.1.5"
+
+[[test]]
+name = "macros_repo"
+path = "tests/macros_repo.rs"
+required-features = ["api", "entity", "hyuuid", "macros", "seaorm"]
+
+[[test]]
+name = "macros_entity"
+path = "tests/macros_entity.rs"
+required-features = ["api", "entity", "hyuuid", "macros", "seaorm"]
+
+[[test]]
+name = "security"
+path = "tests/security.rs"
+required-features = ["api", "entity", "hyuuid", "macros", "seaorm"]
+
+[[test]]
+name = "axum"
+path = "tests/axum.rs"
+required-features = ["api", "axum", "seaorm"]
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]

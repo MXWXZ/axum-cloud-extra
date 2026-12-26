@@ -1,0 +1,25 @@
+[package]
+name = "axum-cloud-extra-macros"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+description = "Proc macros for Axum Cloud Extra."
+license.workspace = true
+repository.workspace = true
+readme = "../README.md"
+
+[features]
+default = ["seaorm"]
+seaorm = []
+
+[dependencies]
+quote = "1.0.47"
+syn = { version = "3.0.10", features = ["full"] }
+
+[lib]
+proc-macro = true
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]
