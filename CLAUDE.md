@@ -14,6 +14,7 @@ Rust workspace providing extra tools (helpers, proc macros) for [Axum Cloud](htt
 - `make check` — clippy (`--all-features --all-targets -D clippy::all`) + `cargo fmt --check`. CI gate.
 - `make test` — `cargo test --all-features`
 - `make test-features` — run tests with no features and each feature individually
+- `cargo hack check -p axum-cloud-extra -p axum-cloud-extra-macros --each-feature --no-dev-deps` — per-feature build check (CI)
 - Single test: `cargo test --all-features hyuuid::tests::parse_ok` (unit tests are inline `#[cfg(test)]` modules in the feature modules; macro tests live in `axum-cloud-extra/tests/macros_repo.rs` and `macros_entity.rs`; axum integration tests live in `tests/axum.rs`)
 - `make doc` — build docs on **nightly** with `--cfg docsrs` (matches docs.rs config)
 
@@ -47,12 +48,12 @@ Wrapped `uuid::Uuid` serialized/deserialized strictly as a 36-char hyphenated st
 
 ## Release
 
-CI (`.github/workflows/ci.yml`) runs on branches/PRs: check+test, the per-feature matrix, and MSRV 1.94.
+CI (`.github/workflows/ci.yml`) runs on PRs, pushes to `main`, and is called by the release workflow (`workflow_call`): lint (`make check`), tests (`make test`), MSRV 1.94, per-feature builds (`cargo hack check --each-feature` + `make test-features`) and the nightly docs build (`-D warnings`).
 
-Release (`.github/workflows/release.yml`) runs only on tags `v*` and:
-1. verifies the tag equals both crate versions and the macros dependency version, and that neither version is already published;
-2. runs `make check` + `make test` as the release gate;
-3. publishes the macros crate, waits for the crates.io index, then publishes the main crate — fail-fast, no `--no-verify`, token scoped to each publish step;
-4. creates a draft GitHub release in a separate job with `contents: write`.
+Release (`.github/workflows/release.yml`) runs on tags `v*` (and can be dispatched manually, though only tag refs publish) and follows the axum-cloud flow:
+1. calls the CI workflow as the release gate;
+2. verifies the tag equals both crate versions and the macros dependency version, and that `CHANGELOG.md` has a `# <version>` heading;
+3. publishes to crates.io idempotently: if the main crate version is already published the job is a no-op; otherwise the macros crate is published only when missing, the sparse index is polled until the new version is visible, then the main crate is published (`--no-verify`). Already-published versions are skipped, so a partially completed release can be re-run;
+4. creates a draft GitHub release with notes extracted from `CHANGELOG.md` (`contents: write`).
 
-Bump versions manually in both `Cargo.toml`s and the macros dependency before tagging. The publish job expects a protected `release` environment with required reviewers.
+Bump versions manually in both `Cargo.toml`s and the macros dependency, and add a `# <version>` section to `CHANGELOG.md` before tagging. `CRATES_IO_TOKEN` is a repository secret.
