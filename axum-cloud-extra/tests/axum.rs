@@ -5,7 +5,7 @@
 
 use axum_cloud_extra::{
     Error, HyUuid,
-    api::{IDsReq, PageData, PaginationParam},
+    api::{IDsReq, PageData, PaginationParam, QsQuery, unique_validator},
     axum::{
         Json, Router,
         body::Body,
@@ -51,6 +51,33 @@ async fn batch(Valid(Json(req)): Valid<Json<IDsReq>>) -> Json<Vec<String>> {
 }
 
 #[derive(Debug, Deserialize, Validate)]
+struct FilterReq {
+    #[validate(custom(function = "unique_validator"))]
+    tag: Vec<String>,
+}
+
+async fn filter(Valid(QsQuery(req)): Valid<QsQuery<FilterReq>>) -> Json<Vec<String>> {
+    Json(req.tag)
+}
+
+async fn filter_raw(QsQuery(req): QsQuery<FilterReq>) -> Json<Vec<String>> {
+    Json(req.tag)
+}
+
+async fn list_qs(Valid(QsQuery(page)): Valid<QsQuery<PaginationParam>>) -> Json<Vec<u64>> {
+    Json(vec![page.page, page.size])
+}
+
+#[derive(Debug, Deserialize)]
+struct ScalarReq {
+    page: Option<u32>,
+}
+
+async fn scalar(QsQuery(req): QsQuery<ScalarReq>) -> Json<Option<u32>> {
+    Json(req.page)
+}
+
+#[derive(Debug, Deserialize, Validate)]
 struct CreateReq {
     #[validate(length(min = 1, max = 8))]
     name: String,
@@ -69,6 +96,10 @@ fn app() -> Router {
         .route("/list-raw", get(list_raw))
         .route("/batch", post(batch))
         .route("/create", post(create))
+        .route("/filter", get(filter))
+        .route("/filter-raw", get(filter_raw))
+        .route("/list-qs", get(list_qs))
+        .route("/scalar", get(scalar))
 }
 
 fn get_req(uri: &str) -> Request<Body> {
@@ -179,4 +210,56 @@ fn valid_json_works_with_user_payloads() {
 
     let (status, _) = call(post_json("/create", r#"{"name":"123456789"}"#.to_owned()));
     assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+#[test]
+fn qs_query_parses_repeated_brackets() {
+    for uri in ["/filter?tag[]=a&tag[]=b", "/filter?tag%5B%5D=a&tag%5B%5D=b"] {
+        let (status, body) = call(get_req(uri));
+        assert_eq!(status, StatusCode::OK, "{uri}");
+        assert_eq!(body, r#"["a","b"]"#);
+    }
+}
+
+#[test]
+fn qs_query_validates_only_through_valid() {
+    // `FilterReq::tag` must be unique; validation rejects duplicates.
+    let (status, _) = call(get_req("/filter?tag[]=a&tag[]=a"));
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    // Without `Valid`, extraction only deserializes, like `Query`.
+    let (status, body) = call(get_req("/filter-raw?tag[]=a&tag[]=a"));
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body, r#"["a","a"]"#);
+}
+
+#[test]
+fn qs_query_works_with_flat_and_validated_params() {
+    let (status, body) = call(get_req("/list-qs?page=2&size=20"));
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body, "[2,20]");
+
+    let (status, _) = call(get_req("/list-qs?page=0"));
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    // Missing required field: deserialization error from `Error::QsQuery`.
+    let (status, _) = call(get_req("/filter"));
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+#[test]
+fn qs_query_rejects_duplicate_scalar_and_bad_values() {
+    let (status, body) = call(get_req("/scalar?page=1"));
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body, "1");
+
+    let (status, body) = call(get_req("/scalar"));
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body, "null");
+
+    for uri in ["/scalar?page=1&page=2", "/scalar?page=abc"] {
+        let (status, body) = call(get_req(uri));
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{uri}");
+        assert!(!body.is_empty());
+    }
 }

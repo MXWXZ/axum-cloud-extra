@@ -17,7 +17,7 @@
 | --- | --- | --- | --- |
 | `hyuuid` | 是 | `uuid`、`thiserror`、`serde` | `HyUuid`：严格使用连字符格式的 UUID v4 ID 类型，以及 crate 级 `Error` / `Result` |
 | `axum` | 是 | `hyuuid`、`axum`、`axum-valid` | `Error` 的 `IntoResponse`、重新导出 `axum` / `axum-valid`、校验提取器 |
-| `api` | 是 | `hyuuid`、`utils`、`axum`、`validator` | 分页、`Condition` 与常用请求载荷 |
+| `api` | 是 | `hyuuid`、`utils`、`axum`、`validator`、`serde_qs` | 分页、`Condition`、常用请求载荷与 `QsQuery` |
 | `entity` | 是 | `seaorm`、`serde`、`serde_json` | `VecString` 与 `DefaultColumnTrait` |
 | `seaorm` | 是 | `sea-orm` | `Condition`、`SelectPage`、`IntoExpr` 辅助 |
 | `macros` | 是 | 过程宏 crate | `default_repo`、`entity_id`、`entity_timestamp` 等 |
@@ -55,6 +55,7 @@ axum-cloud-extra = { version = "0.1", default-features = false, features = ["hyu
   | --- | --- | --- |
   | `UuidLength` / `UuidVersion` / `Uuid` | `400 Bad Request` | 错误信息（纯文本） |
   | `PaginationSize` / `PaginationOverflow` | `400 Bad Request` | 错误信息（纯文本） |
+  | `QsQuery`（`api` feature） | `400 Bad Request` | 错误信息（纯文本） |
   | `Db` | `500 Internal Server Error` | 空（不暴露细节） |
 
   客户端输入错误可以安全返回；数据库错误保持不透明（与 axum-cloud 的 `ResponseError` 策略一致），如需排查请在服务端记录 `Display` / `source`。
@@ -147,9 +148,30 @@ let rsp = PageData::new((data, total));
 
 `IDsReq` / `OptionIDsReq` 携带 ID 列表，并通过 `validate()` 拒绝重复项。请在请求层限制列表长度以及排序/搜索输入的长度。
 
+`QsQuery` 用于替换 axum 的 `Query`，支持客户端发送重复 `key[]` 或嵌套括号 key，例如 `?tag[]=a&tag[]=b`（同样接受百分号编码的 `tag%5B%5D=...`）。提取阶段只做反序列化，校验使用 `Valid<QsQuery<T>>`：
+
+```rust
+use axum_cloud_extra::api::{QsQuery, unique_validator};
+use axum_cloud_extra::axum_valid::Valid;
+use serde::Deserialize;
+use validator::Validate;
+
+#[derive(Deserialize, Validate)]
+struct Filter {
+    #[validate(custom(function = "unique_validator"))]
+    tag: Vec<String>,
+}
+
+async fn list(Valid(QsQuery(filter)): Valid<QsQuery<Filter>>) -> String {
+    format!("{:?}", filter.tag)
+}
+```
+
+key 按 form 规则解码（`+` 为空格，`%5B`/`%5D` 为括号）。嵌套最多 5 层；重复的标量参数（如 `page=1&page=2`）会被 `400 Bad Request` 拒绝；重复 `key[]` 的个数不受限制，请在 validation 中限制列表长度。
+
 ### 错误处理
 
-所有可失败 API 都返回 `axum_cloud_extra::Result<T>`，即 `Result<T, axum_cloud_extra::Error>` 的别名。`Error` 是非穷尽的 `thiserror` 枚举：包裹 `uuid::Error`，在启用 `seaorm` 时还会包裹 `sea_orm::DbErr` 以及分页错误。它实现了 `std::error::Error + Send + Sync`，因此兼容 axum-cloud 的 `ResponseError`，在仍然返回 `anyhow::Result` 的 handler 中也可以直接 `?` / `.context()`；启用 `axum` feature 后，它还实现了 `axum::response::IntoResponse`（见 [axum](#axum)）。
+所有可失败 API 都返回 `axum_cloud_extra::Result<T>`，即 `Result<T, axum_cloud_extra::Error>` 的别名。`Error` 是非穷尽的 `thiserror` 枚举：包裹 `uuid::Error`，在启用 `seaorm` 时还会包裹 `sea_orm::DbErr` 以及分页错误，在启用 `api` 时还会包裹 `QsQuery` 的 `serde_qs::Error`。它实现了 `std::error::Error + Send + Sync`，因此兼容 axum-cloud 的 `ResponseError`，在仍然返回 `anyhow::Result` 的 handler 中也可以直接 `?` / `.context()`；启用 `axum` feature 后，它还实现了 `axum::response::IntoResponse`（见 [axum](#axum)）。
 
 ```rust
 use axum_cloud_extra::Error;
@@ -157,6 +179,7 @@ use axum_cloud_extra::Error;
 fn classify(err: Error) {
     match err {
         Error::UuidLength | Error::UuidVersion | Error::Uuid(_) => { /* ID 非法 */ }
+        Error::QsQuery(_) => { /* 查询串格式错误 */ }
         Error::Db(_) => { /* 数据库错误 */ }
         _ => { /* 分页错误及未来新增变体 */ }
     }
@@ -262,6 +285,7 @@ let data = DataUrl::decode(&url).unwrap();
 - 校验来自请求的 `PaginationParam`（例如使用 `Valid<Query<PaginationParam>>`）；`select_page` 会拒绝 `size == 0` 和溢出偏移，但不会替你强制 size 上限。
 - 未调用 `add_page` 的 `Condition` 会加载整个结果集。面向请求的查询应始终分页，并设置上限。
 - 在边缘层限制 ID 列表、排序字符串、LIKE 搜索词和 data URL 的长度。
+- `QsQuery` 将嵌套深度限制为 5 层，并拒绝重复的标量 key，但重复的 `key[]` 列表没有数量上限；请在校验中限制列表长度。
 - `DataUrl::decode` 根据内容推断 MIME 并忽略声明的 MIME。对外提供解码数据前应使用 MIME allowlist。
 - `HyUuid` 接受 nil 以及 version nibble 为 4 的非 RFC variant；不要把 nil 当作已授权的 ID。
 - `Error` 的 `IntoResponse` 对客户端输入错误返回带错误信息的 `400`，对数据库错误返回不透明的 `500`；不要向响应泄露内部细节，请在服务端记录日志。

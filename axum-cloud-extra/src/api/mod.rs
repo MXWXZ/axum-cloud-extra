@@ -24,10 +24,18 @@
 //! instead); malformed JSON or query strings are rejected by the inner axum
 //! extractor as usual. When validation is not needed, plain axum extractors
 //! (`Query<PaginationParam>`, `Json<IDsReq>`, `Path<HyUuid>`) work as-is.
+//!
+//! [`QsQuery`] is a `serde_qs`-backed replacement for axum's `Query` when
+//! clients send repeated `key[]` or nested bracket keys (`?tag[]=a&tag[]=b`,
+//! also accepted percent-encoded as `tag%5B%5D=...`). It follows the same
+//! model: extraction only deserializes, and `Valid<QsQuery<T>>` validates.
+//! Malformed query strings fail with [`Error::QsQuery`](crate::Error::QsQuery)
+//! (`400 Bad Request`, plain text).
 
 #[cfg(feature = "seaorm")]
 mod condition;
 mod pagination;
+mod qs;
 mod request;
 
 #[cfg(feature = "seaorm")]
@@ -35,6 +43,7 @@ pub use condition::{Condition, IntoExpr};
 #[cfg(feature = "seaorm")]
 pub use pagination::SelectPage;
 pub use pagination::{PageData, PaginationParam};
+pub use qs::QsQuery;
 #[cfg(feature = "seaorm")]
 pub use request::TimeParam;
 pub use request::{IDsReq, OptionIDsReq, unique_validator};

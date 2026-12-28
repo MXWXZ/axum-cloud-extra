@@ -28,6 +28,7 @@
 /// | --- | --- | --- |
 /// | `UuidLength` / `UuidVersion` / `Uuid` | `400 Bad Request` | error message (plain text) |
 /// | `PaginationSize` / `PaginationOverflow` (`seaorm` feature) | `400 Bad Request` | error message (plain text) |
+/// | `QsQuery` (`api` feature) | `400 Bad Request` | error message (plain text) |
 /// | `Db` (`seaorm` feature) | `500 Internal Server Error` | empty (opaque) |
 ///
 /// The `400` variants are caused by invalid request input, so their message is
@@ -61,6 +62,11 @@ pub enum Error {
     #[cfg(feature = "seaorm")]
     #[error("pagination offset overflows u64")]
     PaginationOverflow,
+    /// Query string parsing failed; [`Display`](std::fmt::Display) and
+    /// [`source`](std::error::Error::source) delegate to [`serde_qs::Error`].
+    #[cfg(feature = "api")]
+    #[error("{0}")]
+    QsQuery(#[from] serde_qs::Error),
 }
 
 /// [`std::result::Result`] alias defaulting to [`Error`].
@@ -75,6 +81,8 @@ impl axum::response::IntoResponse for Error {
             Error::UuidLength | Error::UuidVersion | Error::Uuid(_) => StatusCode::BAD_REQUEST,
             #[cfg(feature = "seaorm")]
             Error::PaginationSize | Error::PaginationOverflow => StatusCode::BAD_REQUEST,
+            #[cfg(feature = "api")]
+            Error::QsQuery(_) => StatusCode::BAD_REQUEST,
             #[cfg(feature = "seaorm")]
             Error::Db(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
         };
@@ -119,6 +127,19 @@ mod tests {
 
         assert!(matches!(err, Error::Uuid(_)));
         assert_eq!(err.to_string(), msg);
+        assert!(std::error::Error::source(&err).is_some());
+    }
+
+    #[cfg(feature = "api")]
+    #[test]
+    fn qs_query_display_and_source_delegate() {
+        let inner = serde_qs::Error::parse_err("bad query", 3);
+        let expected = inner.to_string();
+        let err = Error::QsQuery(inner);
+        assert_eq!(err.to_string(), expected);
+
+        let inner = serde_qs::Error::ParseInt("x".parse::<u32>().unwrap_err());
+        let err = Error::QsQuery(inner);
         assert!(std::error::Error::source(&err).is_some());
     }
 
@@ -190,6 +211,16 @@ mod tests {
                 assert_eq!(res.status(), StatusCode::BAD_REQUEST);
                 assert_eq!(body(res), expected);
             }
+        }
+
+        #[cfg(feature = "api")]
+        #[test]
+        fn qs_query_error_is_bad_request_with_message() {
+            let err = Error::QsQuery(serde_qs::Error::parse_err("bad query", 3));
+            let expected = err.to_string();
+            let res = err.into_response();
+            assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+            assert!(body(res).contains(&expected));
         }
 
         #[cfg(feature = "seaorm")]

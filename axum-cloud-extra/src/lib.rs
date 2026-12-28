@@ -7,7 +7,7 @@
 //! - `hyuuid`: [`HyUuid`], a strictly hyphenated UUID wrapper used as the universal ID type.
 //! - `axum`: axum integration — [`Error`] implements `axum::response::IntoResponse`,
 //!   and the `axum` and `axum-valid` crates are re-exported for convenience.
-//! - `api`: REST API helpers such as [`api::PageData`], [`api::PaginationParam`] and [`api::Condition`].
+//! - `api`: REST API helpers such as [`api::PageData`], [`api::PaginationParam`], [`api::QsQuery`] and [`api::Condition`].
 //! - `entity`: SeaORM entity helpers like [`entity::VecString`] and [`entity::DefaultColumnTrait`].
 //! - `seaorm`: SeaORM query helpers like [`api::SelectPage`], [`api::IntoExpr`] and [`api::Condition`].
 //! - `macros`: re-export of the proc macros (`default_repo`, `entity_id`, ...).

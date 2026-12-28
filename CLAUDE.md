@@ -32,7 +32,7 @@ Because everything is feature-gated, `--all-features` builds can pass while a si
 
 ### `Condition` is the query hub
 
-`api::Condition` wraps a `sea_orm::Condition` + optional `PaginationParam` + sort list. `default_repo`-generated CRUD (`find`, `count`, …) all funnel through `Condition::build`/`select_page`. `PaginationParam` applies `#[validate]` ranges (`page >= 1`, `1 <= size <= 100`) and is used both for SQL pagination (`SelectPage` trait) and in-memory splitting (`split`). The `api` module is split into `api/pagination.rs` (`PageData`, `PaginationParam`, `SelectPage`), `api/condition.rs` (`Condition`, `IntoExpr`), and `api/request.rs` (`IDsReq`, `OptionIDsReq`, `TimeParam`, `unique_validator`); `api/mod.rs` re-exports everything under the original `api::*` paths.
+`api::Condition` wraps a `sea_orm::Condition` + optional `PaginationParam` + sort list. `default_repo`-generated CRUD (`find`, `count`, …) all funnel through `Condition::build`/`select_page`. `PaginationParam` applies `#[validate]` ranges (`page >= 1`, `1 <= size <= 100`) and is used both for SQL pagination (`SelectPage` trait) and in-memory splitting (`split`). The `api` module is split into `api/pagination.rs` (`PageData`, `PaginationParam`, `SelectPage`), `api/condition.rs` (`Condition`, `IntoExpr`), `api/qs.rs` (`QsQuery`) and `api/request.rs` (`IDsReq`, `OptionIDsReq`, `TimeParam`, `unique_validator`); `api/mod.rs` re-exports everything under the original `api::*` paths.
 
 ### `HyUuid` is the universal ID type
 
@@ -42,6 +42,7 @@ Wrapped `uuid::Uuid` serialized/deserialized strictly as a 36-char hyphenated st
 
 - `Error` (defined in `error.rs` under `hyuuid`) implements `axum::response::IntoResponse` under `#[cfg(feature = "axum")]`: UUID and pagination variants → `400 Bad Request` with the plain-text `Display` message; `Error::Db` → opaque `500 Internal Server Error` with an empty body (matches axum-cloud's `ResponseError` policy). The match is exhaustive without a wildcard so new variants force an explicit status decision.
 - `lib.rs` re-exports `axum` 0.8 and `axum-valid` 0.25 (`pub use axum; pub use axum_valid;`) under the `axum` feature. `api` enables `axum`, so `Valid<Query<PaginationParam>>` / `Valid<Json<IDsReq>>` work through `axum_cloud_extra::axum_valid::Valid`.
+- `api::QsQuery<T>` (backed by optional `serde_qs`, enabled by `api`) is the replacement for axum's `Query` when clients send repeated `key[]` or nested bracket keys. It is configured with form encoding, `max_depth(5)` and `DuplicateKeyBehavior::Error`; it deserializes only (no `Validate` bound) and implements `axum_valid::HasValidate`, so validation stays opt-in via `Valid<QsQuery<T>>`. Parse failures surface as `Error::QsQuery(serde_qs::Error)` → 400 plain text.
 - `validator` is pinned to `0.20.0` because `axum-valid` 0.25 depends on `^0.20.0` (the Actix crate pinned the same version for `actix-web-validator`).
 - axum itself is a `default-features = false` dependency; axum-valid's `basic` feature enables axum's `json`, `form` and `query` extractors. Tests use `tower::ServiceExt::oneshot` with `futures::executor::block_on` (no tokio runtime needed).
 - When the `axum` feature is off, the crate has no axum dependency at all (`hyuuid` alone stays framework-free).

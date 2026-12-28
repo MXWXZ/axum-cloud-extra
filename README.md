@@ -17,7 +17,7 @@ Every module is behind a cargo feature, so you can compile only what you use.
 | --- | --- | --- | --- |
 | `hyuuid` | yes | `uuid`, `thiserror`, `serde` | `HyUuid`, a strictly hyphenated UUID v4 ID type, plus the crate-wide `Error` / `Result` |
 | `axum` | yes | `hyuuid`, `axum`, `axum-valid` | `IntoResponse` for `Error`, re-exported `axum` / `axum-valid`, validated extractors |
-| `api` | yes | `hyuuid`, `utils`, `axum`, `validator` | Pagination, `Condition`, and common request payloads |
+| `api` | yes | `hyuuid`, `utils`, `axum`, `validator`, `serde_qs` | Pagination, `Condition`, common request payloads, and `QsQuery` |
 | `entity` | yes | `seaorm`, `serde`, `serde_json` | `VecString` and `DefaultColumnTrait` |
 | `seaorm` | yes | `sea-orm` | `Condition`, `SelectPage`, and `IntoExpr` helpers |
 | `macros` | yes | proc-macro crate | `default_repo`, `entity_id`, `entity_timestamp`, ... |
@@ -55,6 +55,7 @@ The `axum` feature (enabled by default and pulled in by `api`) adapts the crate 
   | --- | --- | --- |
   | `UuidLength` / `UuidVersion` / `Uuid` | `400 Bad Request` | error message (plain text) |
   | `PaginationSize` / `PaginationOverflow` | `400 Bad Request` | error message (plain text) |
+  | `QsQuery` (`api` feature) | `400 Bad Request` | error message (plain text) |
   | `Db` | `500 Internal Server Error` | empty (opaque) |
 
   Client-input errors are safe to expose; database errors stay opaque (the same policy as axum-cloud's `ResponseError`), so log `Display` / `source` on the server side if you need the details.
@@ -147,9 +148,30 @@ Sort names not present in the whitelist are silently ignored, so `parse_sort_opt
 
 `IDsReq` / `OptionIDsReq` carry a list of IDs and reject duplicates via `validate()`. Cap the list length and the sort/search input at the request layer.
 
+`QsQuery` replaces axum's `Query` when clients send repeated `key[]` or nested bracket keys, e.g. `?tag[]=a&tag[]=b` (percent-encoded `tag%5B%5D=...` is accepted too). Extraction only deserializes; validate with `Valid<QsQuery<T>>`:
+
+```rust
+use axum_cloud_extra::api::{QsQuery, unique_validator};
+use axum_cloud_extra::axum_valid::Valid;
+use serde::Deserialize;
+use validator::Validate;
+
+#[derive(Deserialize, Validate)]
+struct Filter {
+    #[validate(custom(function = "unique_validator"))]
+    tag: Vec<String>,
+}
+
+async fn list(Valid(QsQuery(filter)): Valid<QsQuery<Filter>>) -> String {
+    format!("{:?}", filter.tag)
+}
+```
+
+Keys are form-decoded (`+` is a space, `%5B`/`%5D` are brackets). Nesting is capped at 5 bracket levels, repeated scalar parameters such as `page=1&page=2` are rejected with `400 Bad Request`, and repeated `key[]` values are not length-capped, so bound list lengths in validation.
+
 ### Errors
 
-All fallible APIs return `axum_cloud_extra::Result<T>`, an alias for `Result<T, axum_cloud_extra::Error>`. `Error` is a non-exhaustive `thiserror` enum: it wraps `uuid::Error`, and with `seaorm` also `sea_orm::DbErr` plus the pagination errors. It implements `std::error::Error + Send + Sync`, so it works with axum-cloud's `ResponseError` and with `?` / `.context()` in handlers that still return `anyhow::Result`; with the `axum` feature it also implements `axum::response::IntoResponse` (see [axum](#axum)).
+All fallible APIs return `axum_cloud_extra::Result<T>`, an alias for `Result<T, axum_cloud_extra::Error>`. `Error` is a non-exhaustive `thiserror` enum: it wraps `uuid::Error`, with `seaorm` also `sea_orm::DbErr` plus the pagination errors, and with `api` also `serde_qs::Error` for `QsQuery`. It implements `std::error::Error + Send + Sync`, so it works with axum-cloud's `ResponseError` and with `?` / `.context()` in handlers that still return `anyhow::Result`; with the `axum` feature it also implements `axum::response::IntoResponse` (see [axum](#axum)).
 
 ```rust
 use axum_cloud_extra::Error;
@@ -157,6 +179,7 @@ use axum_cloud_extra::Error;
 fn classify(err: Error) {
     match err {
         Error::UuidLength | Error::UuidVersion | Error::Uuid(_) => { /* invalid ID */ }
+        Error::QsQuery(_) => { /* malformed query string */ }
         Error::Db(_) => { /* database failure */ }
         _ => { /* pagination errors and future variants */ }
     }
@@ -262,6 +285,7 @@ let data = DataUrl::decode(&url).unwrap();
 - Validate request-derived `PaginationParam` (for example with `Valid<Query<PaginationParam>>`); `select_page` rejects `size == 0` and overflowing offsets, but does not enforce the size limit for you.
 - A `Condition` without `add_page` loads the whole result set. Always paginate request-facing queries and enforce an upper bound.
 - Cap ID-list, sort-string, LIKE-term, and data-URL lengths at the edge.
+- `QsQuery` caps nesting depth at 5 and rejects duplicate scalar keys, but repeated `key[]` lists are unbounded; validate list lengths.
 - `DataUrl::decode` infers MIME from content and ignores the declared MIME. Apply a MIME allowlist before serving decoded data.
 - `HyUuid` accepts nil and non-RFC variants as long as the version nibble is 4; do not treat nil as an authorized ID.
 - `Error`'s `IntoResponse` returns `400` with the error message for client-input errors and an opaque `500` for database errors; keep internal details out of responses and log them server-side.
