@@ -1,6 +1,6 @@
 [package]
 name = "axum-cloud-extra"
-version = "0.1.0"
+version = "0.1.1"
 edition.workspace = true
 rust-version.workspace = true
 authors.workspace = true
@@ -45,7 +45,7 @@ sea-orm = { version = "2.0.4", default-features = false, features = [
     "with-json",
     "with-uuid",
 ], optional = true }
-axum-cloud-extra-macros = { version = "0.1.0", default-features = false, path = "../axum-cloud-extra-macros", optional = true }
+axum-cloud-extra-macros = { version = "0.1.1", default-features = false, path = "../axum-cloud-extra-macros", optional = true }
 
 [dev-dependencies]
 serde_json = "1.0.157"
